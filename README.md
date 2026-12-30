@@ -59,8 +59,11 @@ The API speaks plain HTTP. On the internet, put it behind a reverse proxy with H
 ## Deploy with Komodo
 
 This deploys as an **internal tool**: the Stack runs on its own `ocr-net` Docker
-network, is **not** attached to any shared/proxy network, and publishes **no host
-ports**. Nothing outside `ocr-net` can reach it. The compose file is
+network, is **not** attached to the public `homeserver` network, and publishes **no
+host ports**. It also joins the external `private_net` network, so Nginx Proxy Manager
+can serve it to Tailscale devices at `https://ocr.home.andree-panjaitan.my.id`. Only
+containers on `ocr-net` or `private_net` can reach it. `private_net` must exist before
+you deploy (the `private-gateway` stack creates it). The compose file is
 [`deploy/komodo-compose.yaml`](deploy/komodo-compose.yaml); the Stack config is in
 [`komodo.toml`](komodo.toml).
 

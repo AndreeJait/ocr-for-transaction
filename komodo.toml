@@ -7,12 +7,13 @@
 # Internal tool: the stack runs on its OWN `ocr-net` network (defined in
 # deploy/komodo-compose.yaml) and is NOT attached to the shared `homeserver`
 # network, so it is not reachable from cloudflared or the other apps, and no
-# host ports are published. To let an app call it, join that app to `ocr-net`
+# host ports are published. It also joins the external `private_net`, so Tailscale
+# devices can reach it through Nginx Proxy Manager. To let an app call it, join that app to `ocr-net`
 # and use http://transaction-ocr:8000 with the X-API-Key header.
 
 [[stack]]
 name = "transaction-ocr"
-description = "Reads Indonesian transfer slips and receipts (internal, ocr-net only)"
+description = "Reads Indonesian transfer slips and receipts (internal: ocr-net + Tailscale)"
 tags = ["ocr"]
 
 [stack.config]

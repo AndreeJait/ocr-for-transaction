@@ -8,6 +8,10 @@
 # NOT on the shared `homeserver` network, so cloudflared and the other apps cannot
 # reach it and it is never exposed to the internet. No host ports are published.
 #
+# It also joins the external `private_net` network, so Nginx Proxy Manager can serve it
+# to Tailscale devices at https://ocr.home.andree-panjaitan.my.id. That network must
+# exist first (it is created by the `private-gateway` stack).
+#
 # To let one of your apps call the OCR, add that app's service to the external
 # `ocr-net` network and reach the API at:
 #
@@ -46,6 +50,7 @@ services:
       - /tmp
     networks:
       - ocr-net
+      - private_net
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1"]
       interval: 30s
@@ -57,3 +62,5 @@ networks:
   ocr-net:
     name: ocr-net           # fixed name (no project prefix) so consumers can join it
     driver: bridge
+  private_net:
+    external: true        # created by the private-gateway stack (Tailscale + NPM)
