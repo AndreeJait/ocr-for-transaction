@@ -1,0 +1,20 @@
+# Komodo Stack. Paste into a Resource Sync, or copy the values into a new Stack in the UI.
+# Replace YOUR-SERVER, and create a secret variable called OCRTX_API_KEY in Komodo first.
+
+[[stack]]
+name = "transaction-ocr"
+description = "Reads transfer slips and receipts"
+tags = ["ocr"]
+
+[stack.config]
+server = "YOUR-SERVER"
+repo = "AndreeJait/ocr-for-transaction"
+branch = "master"
+file_paths = ["docker-compose.yml"]
+run_build = true        # build the image from this repo on every deploy
+environment = """
+OCRTX_BIND = 127.0.0.1
+OCRTX_PORT = 8000
+OCRTX_API_KEY = [[OCRTX_API_KEY]]
+OCRTX_VERIFIED = BCA
+"""

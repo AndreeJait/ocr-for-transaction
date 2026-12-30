@@ -1,0 +1,30 @@
+# Allow-list: everything is ignored unless listed here, so real slips can't be committed by accident.
+/*
+!/.gitignore
+!/.dockerignore
+!/.env.example
+!/README.md
+!/LICENSE
+!/Dockerfile
+!/docker-compose.yml
+!/komodo.toml
+!/requirements.txt
+!/api.py
+!/train.py
+!/evaluate.py
+!/cord_test.py
+!/train_transaction_ocr.ipynb
+!/Start API.command
+!/Stop API.command
+!/ocrtx/
+!/tests/
+!/models/
+/models/model.onnx
+/models/*.tmp
+__pycache__/
+.DS_Store
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.pdf

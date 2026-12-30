@@ -1,0 +1,9 @@
+# Only what the API needs goes into the image. Real slips stay out.
+*
+!requirements.txt
+!api.py
+!ocrtx/*.py
+!models/model.onnx.part*
+!models/model.onnx.sha256
+!models/tokenizer.json
+!models/ocrtx.json
