@@ -3,7 +3,8 @@ from dataclasses import dataclass
 
 FIELDS = ["AMOUNT", "FEE", "TOTAL", "RECEIVER", "RECEIVER_ACCOUNT", "RECEIVER_BANK",
           "SENDER", "SENDER_ACCOUNT", "SENDER_BANK", "REFERENCE", "MERCHANT", "DATE",
-          "ITEM_NAME", "ITEM_QTY", "ITEM_PRICE"]
+          "ITEM_NAME", "ITEM_QTY", "ITEM_PRICE",   # ITEM_PRICE is the line total
+          "ITEM_UNIT_PRICE", "SUBTOTAL", "TAX", "DISCOUNT"]
 LABELS = ["O"] + FIELDS   # neighbouring words with the same label form one value
 LABEL2ID = {l: i for i, l in enumerate(LABELS)}
 

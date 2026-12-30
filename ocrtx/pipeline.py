@@ -3,7 +3,7 @@ import json, os, re, threading, time
 import numpy as np
 from . import modelfile, normalize as N, rules
 from .encode import chunks, words_of
-from .schema import LABELS, Seg, reading_order
+from .schema import Seg, reading_order
 
 MODEL_DIR = os.environ.get("OCRTX_MODEL", os.path.join(os.path.dirname(__file__), "..", "models"))
 _ocr = None
@@ -95,14 +95,14 @@ class Tagger:
 
     def __call__(self, segs):
         """-> [(field, text, confidence, row)] spans in reading order"""
-        ws = words_of(segs); prob = np.zeros((len(ws), len(LABELS))); cnt = np.zeros(len(ws))
+        ws = words_of(segs); names = self.cfg["labels"]; prob = np.zeros((len(ws), len(names))); cnt = np.zeros(len(ws))
         for ids, boxes, wi in chunks(self.tok, ws):
             ids = [self.cfg["bos"]] + ids + [self.cfg["eos"]]; bx = [[0] * 4] + boxes + [[0] * 4]
             z = self.s.run(None, {"input_ids": np.array([ids], "int64"), "bbox": np.array([bx], "int64"), "attention_mask": np.ones((1, len(ids)), "int64")})[0][0]
             p = np.exp(z - z.max(-1, keepdims=True)); p /= p.sum(-1, keepdims=True)
             for k, w in enumerate(wi): prob[w] += p[k + 1]; cnt[w] += 1
         prob /= np.maximum(cnt, 1)[:, None]
-        lab = [LABELS[p.argmax()] for p in prob]
+        lab = [names[p.argmax()] for p in prob]
         # account numbers split by OCR ("123-4** **56"): number-like neighbours on the same line belong together
         num = [w[0] in ("-", "_", ".") or bool(re.fullmatch(r"[\d*•·xX_.~\-]{2,}", w[0])) for w in ws]   # a lone bullet is a separator
         for order in (range(1, len(ws)), range(len(ws) - 2, -1, -1)):
@@ -117,29 +117,50 @@ def spans(tagged):
     out, prev = [], None
     for w, f, c, row in tagged:
         if f != "O":
-            if prev == f and row - out[-1][3] <= 1: o = out[-1]; o[1] += " " + w; o[2].append(c); o[3] = row
+            if prev == f and row - out[-1][3] <= (0 if f.startswith("ITEM_") else 1):   # items are joined row by row later
+                o = out[-1]; o[1] += " " + w; o[2].append(c); o[3] = row
             else: out.append([f, w, [c], row])
         prev = f
     return [(f, t, float(np.mean(c)), r) for f, t, c, r in out]
 
 
-CLEAN = {"AMOUNT": N.amount, "FEE": N.amount, "TOTAL": N.amount, "ITEM_PRICE": N.amount, "DATE": N.date, "REFERENCE": N.reference,
+CLEAN = {"AMOUNT": N.amount, "FEE": N.amount, "TOTAL": N.amount, "SUBTOTAL": N.amount, "TAX": N.amount, "DISCOUNT": N.amount,
+         "ITEM_PRICE": N.amount, "ITEM_UNIT_PRICE": N.amount, "ITEM_QTY": N.quantity, "DATE": N.date, "REFERENCE": N.reference,
          "RECEIVER_ACCOUNT": N.account, "SENDER_ACCOUNT": N.account, "RECEIVER_BANK": N.bank, "SENDER_BANK": N.bank}
 clean = lambda f, t: CLEAN.get(f, N.name)(t)
 
 
+def group_items(sp):
+    """Table rows -> items. A row with numbers starts an item. Rows with only a name belong to the item above
+    (a wrapped description), or to the numbers below when those have no name of their own."""
+    rows = {}
+    for f, t, _, row in sp:
+        if f.startswith("ITEM_"): rows.setdefault(row, {}).setdefault(f[5:].lower(), clean(f, t))
+    items, wait = [], []
+    for row in sorted(rows):
+        r = {k: v for k, v in rows[row].items() if v is not None}
+        if set(r) <= {"name"}:
+            if r: wait.append(r["name"])
+            continue
+        if "name" in r:
+            if wait and items: items[-1]["name"] = " ".join([items[-1].get("name", "")] + wait).strip()
+            elif wait: items += [{"name": w} for w in wait]
+        elif wait: r["name"] = " ".join(wait)
+        wait = []; items.append(r)
+    if wait and items and "price" in items[-1]: items[-1]["name"] = " ".join([items[-1].get("name", "")] + wait).strip()
+    else: items += [{"name": w} for w in wait]
+    first = next((n for n, i in enumerate(items) if "price" in i), 0)
+    items = [i for n, i in enumerate(items) if n >= first or len(i) > 1]      # address lines above the table are not items
+    return [{k: i[k] for k in ("name", "qty", "unit_price", "price") if k in i} for i in items if i.get("name")]
+
+
 def from_spans(sp):
-    vals, items, cur = {}, [], {}
+    vals = {}
     dates = [t for f, t, c, _ in sp if f == "DATE"]
     for f, t, c, _ in sp:
-        if f.startswith("ITEM_"):
-            k = f[5:].lower()
-            if k in cur: items.append(cur); cur = {}
-            cur[k] = clean(f, t) if k != "qty" else (int(q) if (q := "".join(x for x in t if x.isdigit())) and len(q) < 6 else None)
-        elif f != "DATE":
+        if f != "DATE" and not f.startswith("ITEM_"):
             v = clean(f, t)
             if v is not None: vals.setdefault(f, {}); vals[f][v] = vals[f].get(v, 0) + c
-    if cur: items.append(cur)
     best = {f: max(d, key=d.get) for f, d in vals.items()}
     if dates:
         d = next((t for t in dates if N.date(t)), None)
@@ -147,7 +168,7 @@ def from_spans(sp):
             iso = N.date(d)
             if "T" not in iso and (o := next((N.date(d + " " + t) for t in dates if t != d and "T" in (N.date(d + " " + t) or "")), None)): iso = o
             best["DATE"] = iso
-    return best, [i for i in items if i.get("name")]
+    return best, group_items(sp)
 
 
 def adds_up(v):
@@ -202,12 +223,27 @@ def incomplete(segs):
     return out
 
 
-def review(v, prov, segs):
+def check_items(items, v):
+    """None = nothing to check, True = the numbers agree, False = they don't."""
+    near = lambda a, b: abs(a - b) <= max(1, .005 * abs(b))
+    priced = [i for i in items if i.get("price") is not None]
+    if len(items) < 1 or not priced: return None
+    if len(priced) < len(items): return False
+    for i in items:
+        q, u = i.get("qty"), i.get("unit_price")
+        if q and u and not near(q * u, i["price"]) and not .5 <= i["price"] / (q * u) <= 1.25: return False   # some tables have a discount or tax per line
+    total, tax, disc = v.get("TOTAL"), v.get("TAX") or 0, v.get("DISCOUNT") or 0
+    goals = [x for x in (v.get("SUBTOTAL"), total, None if total is None else total - tax + disc) if x is not None]
+    return any(near(sum(i["price"] for i in items), g) for g in goals) if goals else None
+
+
+def review(v, prov, segs, items=()):
     """Reasons a person should check this result. Empty means none were found, not that it is certainly right."""
     why = []
     if (prov or "").lower() not in VERIFIED: why.append("provider_not_verified")
     if v.get("AMOUNT") is None and v.get("TOTAL") is None: why.append("amount_missing")
     if adds_up(v) is False: why.append("amounts_do_not_add_up")
+    if check_items(items, v) is False: why.append("items_do_not_add_up")
     if not v.get("REFERENCE"): why.append("reference_missing")
     if not v.get("RECEIVER") and not v.get("MERCHANT"): why.append("receiver_missing")
     why += [f"{f}_incomplete" for f in incomplete(segs)]
@@ -219,12 +255,12 @@ def review(v, prov, segs):
 def extract(img_bgr, use="both"):
     t0 = time.time(); segs = read_segments(img_bgr); t1 = time.time()
     v, items = extract_segments(segs, use); g = v.get
-    prov = rules.provider(segs); why = review(v, prov, segs)
+    prov = rules.provider(segs); why = review(v, prov, segs, items)
     party = lambda w: {"name": g(w), "account": g(w + "_ACCOUNT"), "bank": g(w + "_BANK")}
     return {"provider": prov, "currency": "IDR" if any(rules.MONEY_IN.search(s.text) for s in segs) else None,
-            "amount": g("AMOUNT"), "fee": g("FEE"), "total": g("TOTAL"), "date": g("DATE"), "reference": g("REFERENCE"),
+            "amount": g("AMOUNT"), "fee": g("FEE"), "subtotal": g("SUBTOTAL"), "discount": g("DISCOUNT"), "tax": g("TAX"), "total": g("TOTAL"), "date": g("DATE"), "reference": g("REFERENCE"),
             "receiver": party("RECEIVER"), "sender": party("SENDER"), "merchant": g("MERCHANT"), "items": items,
-            "checks": {"amount_plus_fee_equals_total": adds_up(v)},
+            "checks": {"amount_plus_fee_equals_total": adds_up(v), "items_add_up": check_items(items, v)},
             "needs_review": bool(why), "review_reasons": why,
             "engine": "model+rules" if use == "both" and tagger() else use if use != "both" else "rules",
             "ms": {"ocr": round(1000 * (t1 - t0)), "extract": round(1000 * (time.time() - t1))}}

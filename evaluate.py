@@ -3,7 +3,7 @@ import sys, collections
 from ocrtx import pipeline as P, rules, synth, normalize as N
 from ocrtx.encode import words_of
 
-SCALARS = ["AMOUNT", "FEE", "TOTAL", "RECEIVER", "RECEIVER_ACCOUNT", "RECEIVER_BANK", "SENDER", "SENDER_ACCOUNT", "SENDER_BANK", "REFERENCE", "MERCHANT", "DATE"]
+SCALARS = ["AMOUNT", "FEE", "TOTAL", "RECEIVER", "RECEIVER_ACCOUNT", "RECEIVER_BANK", "SENDER", "SENDER_ACCOUNT", "SENDER_BANK", "REFERENCE", "MERCHANT", "DATE", "SUBTOTAL", "TAX", "DISCOUNT"]
 
 
 def gold(ex):
@@ -27,7 +27,7 @@ def score(use="rules", n=700, seed0=10_000_000, noise=True, only=None):
                 hit[f] += ok; perp[ex["provider"]][0] += ok; perp[ex["provider"]][1] += 1
             elif v.get(f) is not None: extra[f] += 1
         if ex["provider"]: prov[0] += rules.provider(ex["segs"]) == ex["provider"]; prov[1] += 1
-        if gi: items[0] += [(N.key(i.get('name')), i.get('price')) for i in it] == [(N.key(i.get('name')), i.get('price')) for i in gi]; items[1] += 1
+        if gi: items[0] += [(N.key(i.get('name')), i.get('qty'), i.get('unit_price'), i.get('price')) for i in it] == [(N.key(i.get('name')), i.get('qty'), i.get('unit_price'), i.get('price')) for i in gi]; items[1] += 1
     print(f"== {use}, {n} documents")
     for f in SCALARS:
         if tot[f]: print(f"{f:17}{100*hit[f]/tot[f]:6.1f}%  of {tot[f]:<5} wrongly filled when absent: {extra[f]}")

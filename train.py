@@ -1,13 +1,15 @@
 """Fine-tune LiLT to label words, then export an int8 ONNX model for CPU.
 python train.py --out models --docs 16000 --epochs 3 [--holdout OVO] [--cord]"""
-import argparse, json, math, os, random, time
+import argparse, json, os, random, time
 import numpy as np, torch
 from tokenizers import Tokenizer
 from ocrtx import synth
 from ocrtx.encode import chunks, words_of
 from ocrtx.schema import LABEL2ID, LABELS, Seg
 
-CORD_MAP = {"menu.nm": "ITEM_NAME", "menu.cnt": "ITEM_QTY", "menu.price": "ITEM_PRICE", "total.total_price": "TOTAL"}
+MAX_TOKENS = 4000
+CORD_MAP = {"menu.nm": "ITEM_NAME", "menu.cnt": "ITEM_QTY", "menu.price": "ITEM_PRICE", "menu.unitprice": "ITEM_UNIT_PRICE",
+            "total.total_price": "TOTAL", "sub_total.subtotal_price": "SUBTOTAL", "sub_total.tax_price": "TAX", "sub_total.discount_price": "DISCOUNT"}
 
 
 def cord(split):
@@ -35,7 +37,13 @@ def batches(data, bs, bos, eos, pad, shuffle):
     data = list(data)
     if shuffle: random.shuffle(data)
     pools = [sorted(data[i:i + bs * 50], key=lambda x: len(x[0])) for i in range(0, len(data), bs * 50)]
-    bt = [p[i:i + bs] for p in pools for i in range(0, len(p), bs)]
+    bt = []
+    for p in pools:                    # sorted by length: long invoices go in smaller batches to fit a 16 GB GPU
+        cur = []
+        for x in p:
+            if cur and (len(cur) == bs or (len(cur) + 1) * (len(x[0]) + 2) > MAX_TOKENS): bt.append(cur); cur = []
+            cur.append(x)
+        if cur: bt.append(cur)
     if shuffle: random.shuffle(bt)
     for b in bt:
         n = max(len(x[0]) for x in b) + 2
@@ -78,7 +86,7 @@ def main(a):
     if a.cord:
         train += F(cord("train")) * 4; val["CORD real receipts"] = F(cord("validation"))
     print(len(train), "training chunks on", dev, flush=True)
-    model.to(dev).train(); steps = a.epochs * math.ceil(len(train) / a.bs)
+    model.to(dev).train(); steps = a.epochs * sum(1 for _ in batches(train, a.bs, *sp, False))
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=.01)
     sch = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min((s + 1) / (steps * .06 + 1), max(0, (steps - s) / steps)))
     amp = dev == "cuda"; scaler = torch.amp.GradScaler("cuda", enabled=amp); n = 0; t0 = time.time(); run = 0

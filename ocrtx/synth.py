@@ -287,22 +287,112 @@ def receipt(d, r):
         q = r.choice([1, 1, 1, 2, 3, 10]); p = r.randint(2, 300) * 500; tot += p * q
         n = n.upper() if r.random() < .4 else n
         if layout == "table": d.put([(n, "ITEM_NAME")]); d.put([(q, "ITEM_QTY")], d.W * .56); d.put([(money(p * q, st), "ITEM_PRICE")], "r"); d.nl()
-        elif layout == "two": d.left([(n, "ITEM_NAME")]); d.put([(q, "ITEM_QTY"), ("x", None), (money(p, st), None)], d.M + 20); d.put([(money(p * q, st), "ITEM_PRICE")], "r"); d.nl()
+        elif layout == "two": d.left([(n, "ITEM_NAME")]); d.put([(q, "ITEM_QTY"), ("x", None), (money(p, st), "ITEM_UNIT_PRICE")], d.M + 20); d.put([(money(p * q, st), "ITEM_PRICE")], "r"); d.nl()
         else: d.put([(q, "ITEM_QTY"), (n, "ITEM_NAME")]); d.put([(money(p * q, st), "ITEM_PRICE")], "r"); d.nl()
     tax = round(tot * .11) if r.random() < .4 else 0
-    if tax or r.random() < .4: d.kv(r.choice(["Subtotal", "Sub Total"]), money(tot, st))
-    if tax: d.kv(r.choice(["PPN 11%", "PB1", "Tax"]), money(tax, st))
+    if tax or r.random() < .4: d.kv(r.choice(["Subtotal", "Sub Total"]), money(tot, st), "SUBTOTAL")
+    if tax: d.kv(r.choice(["PPN 11%", "PB1", "Tax"]), money(tax, st), "TAX")
     d.kv(r.choice(["Total", "TOTAL", "Grand Total", "Total Bayar"]), money(tot + tax, st), "TOTAL")
     if not inv: c = (tot // 50000 + 2) * 50000; d.kv(r.choice(["Tunai", "Cash"]), money(c, st)); d.kv(r.choice(["Kembali", "Change"]), money(c - tot - tax, st))
     d.center(r.choice(["Terima kasih", "Thank you"]))
 
-PROVIDERS = {"BCA": bca, "Mandiri": mandiri, "BRI": bri, "BNI": bni, "GoPay": gopay, "OVO": ovo, "DANA": dana, None: receipt}
+
+THING = "Kabel Router Switch Kamera Printer Monitor Keyboard Mouse Laptop Meja Kursi Lemari Lampu Kipas Pompa Pipa Semen Cat Keramik Besi Baut Bor Gerinda Helm Sarung Seragam Kaos Jaket Tas Botol Gelas Piring Kompor Wajan Beras Gula Kopi Teh Tepung Minyak Kertas Buku Pulpen Map Amplop Stempel Banner Brosur Baterai Adaptor Panel Sensor Filter Oli Ban Aki Harddisk Memori Tinta".split()
+ADJ = "Hitam Putih Merah Besar Kecil Jumbo Mini Premium Standar Original Anti Air Lipat Kayu Plastik Stainless Industri Kantor Rumah Portable Wireless Digital Otomatis Manual".split()
+SERVICE = ["Jasa Instalasi", "Jasa Desain", "Biaya Pengiriman", "Jasa Konsultasi", "Sewa Alat", "Biaya Survey", "Jasa Perawatan", "Pelatihan", "Jasa Pembuatan Website", "Jasa Service", "Ongkos Kerja", "Jasa Pemasangan", "Biaya Administrasi"]
+EN_ITEM = "Consulting Services|Web Design|Office Chair|Desk Lamp|Wireless Mouse|Software License|Cloud Hosting|Printer Paper|Annual Support|Training Session|Steel Bolts|Cotton T-Shirt|Wooden Table|Coffee Beans|LED Monitor|USB Cable|Storage Box|Graphic Design|Maintenance Fee|Leather Wallet|Glass Vase|Running Shoes|Phone Case|Garden Hose|Paint Brush Set".split("|")
+UOM = "pcs unit pc box set kg m roll lembar jam bulan hari paket dus lusin liter each hrs PCS Unit Pcs".split()
+HEAD = {"no": ["No", "No.", "NO", "#", "Item"], "sku": ["Kode", "SKU", "Kode Barang", "Item Code", "Part No"],
+        "name": ["Deskripsi", "Nama Barang", "Keterangan", "Uraian", "Item", "Description", "Nama Produk", "Barang / Jasa", "Product", "DESCRIPTION"],
+        "qty": ["Qty", "QTY", "Jumlah", "Kuantitas", "Quantity", "Banyaknya", "Jml", "Vol"], "uom": ["Satuan", "Unit", "Sat", "UM", "UoM"],
+        "unit": ["Harga Satuan", "Harga", "@Harga", "Unit Price", "Price", "Harga/Unit", "Rate", "Net price", "HARGA SATUAN"],
+        "disc": ["Disc", "Diskon", "Disc %", "Discount"], "net": ["Net worth", "DPP", "Net Amount"], "vat": ["PPN", "VAT", "VAT [%]", "Tax"],
+        "total": ["Total", "Jumlah", "Total Harga", "Amount", "Subtotal", "Line Total", "TOTAL", "Jumlah Harga", "Gross worth"]}
+TABLES = ["no name qty unit total", "no name qty unit total", "no name qty uom unit total", "no name qty uom unit total", "name qty unit total", "name qty unit total", "name unit qty total",
+          "qty name unit total", "qty uom name unit total", "no sku name qty unit total", "no name unit qty total", "no name qty uom unit disc total", "no name qty total", "no qty name unit total",
+          "sku name qty unit total", "no name uom qty unit total", "no name qty uom unit net vat total", "name qty total", "no name total", "no name unit total", "no qty uom name unit total"]
+
+
+def product(r, en):
+    if en: n = r.choice(EN_ITEM) + (r.choice([" - Black", " (Large)", " 24 inch", " x2", " Model A12", " 2026"]) if r.random() < .3 else "")
+    elif r.random() < .25: n = r.choice(SERVICE) + r.choice(["", " Jaringan", " Kantor", " 1 Tahun", " AC", " CCTV 4 Titik", " Lantai 2"])
+    else: n = " ".join([r.choice(THING)] + r.sample(ADJ, r.choice([0, 1, 1, 2])) + ([r.choice(["2TB", "12V", "24 inch", "5kg", "1L", "A4", "80x80", "7Ah", "No. 8", "3/4", "RB750", "Cat6", "120cm", "10 mm"])] if r.random() < .45 else []))
+    return n.upper() if r.random() < .15 else n
+
+
+def invoice(d, r):
+    """A4-style invoice: many column orders, with or without row numbers, wrapped descriptions, tax and discount."""
+    en = r.random() < .35; L = lambda a, b: a if en else b
+    d.W = r.randint(760, 1350); d.M = r.randint(25, 90); d.base = r.randint(14, 21); d.gap = r.uniform(1.6, 3.2); t = stamp(r); R = d.W - d.M
+    cents = r.random() < (.5 if en else .05)
+    st = r.choice(["usd", "eu", "dec"]) if cents else r.choice(["bare", "bare", "bare", "barec", "rps", "rp", "rpc", "idrs", "idr"])
+    F = {"usd": lambda v: f"${v/100:,.2f}", "dec": lambda v: f"{v/100:,.2f}", "eu": lambda v: f"{v/100:,.2f}".replace(",", " ").replace(".", ",")}.get(st, lambda v: money(v, st))
+    S = (lambda v: "Rp " + F(v)) if st in ("bare", "barec") and r.random() < .5 else F           # totals often add the currency
+    right = lambda p, x, size=None: d.put(p, x - font(d.f, size or d.base).getlength(" ".join(str(q) for q, _ in p) if isinstance(p, list) else p), size)
+    # header
+    title, ref = r.choice(["INVOICE", "Invoice", "FAKTUR", "FAKTUR PENJUALAN", "NOTA", "TAX INVOICE"]), r.choice([f"INV/{t[0]}/{t[1]:02}/{digits(r, 4)}", f"INV-{digits(r, r.randint(4, 8))}", digits(r, 8), f"{digits(r, 3)}/INV/{t[0]}"])
+    seller = r.choice(["PT ", "CV ", "UD ", "Toko ", ""]) + shop(r)
+    if r.random() < .5: right(title, R, d.base + 14)
+    elif r.random() < .8: d.center(title, d.base + 12)
+    d.left([(seller, "MERCHANT")], d.base + r.randint(2, 10))
+    for _ in range(r.randint(1, 3)): d.left(r.choice([f"Jl. {r.choice(LAST)} No. {r.randint(1, 200)}", "Telp. " + phone(r), "Jakarta 1" + digits(r, 4), "NPWP: " + digits(r, 15)]), d.base - 2)
+    d.nl(.5); y = d.y; xl = d.W * r.uniform(.52, .66)
+    d.left(L(r.choice(["Bill To", "Client:", "Customer"]), r.choice(["Kepada", "Kepada Yth.", "Pelanggan", "Pembeli"]))); d.left(r.choice([person(r), "PT " + shop(r)])); d.left(f"Jl. {r.choice(LAST)} No. {r.randint(1, 99)}", d.base - 2)
+    bottom, d.y = d.y, y
+    for k, v, f in [(L("Invoice No.", r.choice(["No. Invoice", "No. Faktur", "Nomor"])), ref, "REFERENCE"), (L("Date", "Tanggal"), dtext(r, t, False), "DATE")] + ([(L("Due Date", "Jatuh Tempo"), dtext(r, stamp(r), False), None)] if r.random() < .5 else []):
+        if r.random() < .5: d.put([(k, None), (":", None), (v, f)], xl)
+        else: d.put(k, xl); right([(v, f)], R)
+        d.y += d.base * 1.7
+    d.y = max(d.y, bottom) + d.base * r.uniform(.8, 2.5)
+    # rows
+    cols = r.choice(TABLES).split(); n = r.choice([1, 2, 3, 3, 4, 5, 6, 8, 10, 14, 20]); rows, tot, disc_on = [], 0, "disc" in cols
+    qf = r.choice([str, str, str, lambda q: f"{q},00", lambda q: f"{q}.00", lambda q: f"{q}x"])
+    for i in range(n):
+        q = r.choice([1, 1, 2, 3, 4, 5, 6, 10, 12, 20, 24, 50, 100]); u = r.randint(99, 90000) if cents else r.choice([500, 1000, 2500, 5000, 25000]) * r.randint(1, 400); pc = r.choice([0, 0, 5, 10]) if disc_on else 0
+        if not ({"qty"} & set(cols)): q = 1
+        a = q * u * (100 - pc) // 100; g = a * 111 // 100 if "vat" in cols else a; tot += g
+        rows.append(dict(no=r.choice([f"{i+1}", f"{i+1}."]) if i == 0 else f"{i+1}" + ("." if rows and rows[0]["no"].endswith(".") else ""), sku=r.choice(string.ascii_uppercase) + digits(r, 4), name=product(r, en), qty=qf(q), uom=r.choice(UOM), unit=F(u), disc=f"{pc}%", net=F(a), vat="11%", total=F(g)))
+    FIELD = {"name": "ITEM_NAME", "qty": "ITEM_QTY", "unit": "ITEM_UNIT_PRICE", "total": "ITEM_PRICE"}
+    head = {c: r.choice(HEAD[c]) for c in cols}; fo = font(d.f, d.base); pad = r.randint(10, 26)
+    w = {c: max([fo.getlength(head[c])] + [fo.getlength(q[c]) for q in rows]) + pad for c in cols if c != "name"}
+    need = sum(w.values()) + 170
+    if need > R - d.M: d.W = int(need + 2 * d.M); R = d.W - d.M
+    w["name"] = R - d.M - sum(w[c] for c in cols if c != "name"); x, X = d.M, {}
+    for c in cols: X[c] = x; x += w[c]
+    al = {c: "r" if c in ("unit", "total", "net", "disc", "vat") else r.choice("lrc") if c in ("qty", "uom") else "l" for c in cols}
+    def cell(c, p):
+        tw = fo.getlength(" ".join(str(q) for q, _ in p)); d.put(p, {"l": X[c], "r": X[c] + w[c] - pad / 2 - tw, "c": X[c] + (w[c] - pad - tw) / 2}[al[c]])
+    if r.random() < .92:
+        for c in cols: cell(c, [(head[c], None)])
+        d.nl(r.uniform(.8, 1.2))
+    for q in rows:
+        words, lines = q["name"].split(), [[]]
+        for z in words:
+            if lines[-1] and fo.getlength(" ".join(lines[-1] + [z])) > w["name"] - pad: lines.append([])
+            lines[-1].append(z)
+        for c in cols: cell(c, [(" ".join(lines[0]) if c == "name" else q[c], FIELD.get(c))])
+        for l in lines[1:]: d.y += d.base * 1.35; cell("name", [(" ".join(l), "ITEM_NAME")])
+        if r.random() < .06: d.y += d.base * 1.35; d.put(r.choice(["SN: " + digits(r, 8), "Garansi 1 tahun", "warranty 12 months"]), X["name"], d.base - 2)
+        d.nl(r.uniform(.8, 1))
+    # totals
+    d.nl(.4); D = tot * r.choice([5, 10]) // 100 if r.random() < .2 and "vat" not in cols else 0; V = (tot - D) * r.choice([10, 11, 12]) // 100 if r.random() < .5 and "vat" not in cols else 0; G = tot - D + V
+    block = []
+    if D or V or r.random() < .4: block.append((r.choice(["Subtotal", "Sub Total", "SUBTOTAL", "Jumlah", "DPP"]) if not en else r.choice(["Subtotal", "Sub Total", "Net Total"]), tot, "SUBTOTAL"))
+    if D: block.append((L("Discount", r.choice(["Diskon", "Potongan"])), D, "DISCOUNT"))
+    if V: block.append((L(r.choice(["Tax", "VAT", "Sales Tax"]), r.choice(["PPN 11%", "PPN", "Pajak", "PPN 12%"])), V, "TAX"))
+    block.append((L(r.choice(["Total", "Total Due", "Amount Due", "TOTAL"]), r.choice(["Total", "TOTAL", "Grand Total", "Total Tagihan", "Total Bayar", "Jumlah Total"])), G, "TOTAL"))
+    if not en and r.random() < .15: dp = G // 2; block += [("DP", dp, None), (r.choice(["Sisa", "Sisa Tagihan"]), G - dp, None)]
+    for k, v, f in block: d.put(k, xl); right([(S(v), f)], R - pad / 2); d.y += d.base * 1.9
+    for x in r.sample(["Terima kasih atas kepercayaan Anda", "Pembayaran ke " + r.choice(BANKS) + " " + acct(r, False), "a.n. " + person(r), "Hormat kami,", "Barang yang sudah dibeli tidak dapat dikembalikan", "Payment due within 14 days", "Terbilang: lima ratus ribu rupiah"], r.randint(0, 4)): d.left(x, d.base - 1)
+
+
+PROVIDERS = {"BCA": bca, "Mandiri": mandiri, "BRI": bri, "BNI": bni, "GoPay": gopay, "OVO": ovo, "DANA": dana, None: lambda d, r: (invoice if r.random() < .65 else receipt)(d, r)}
 CONF = {"0": "O", "O": "0", "1": "l", "l": "1", "5": "S", "S": "5", "8": "B", "B": "8", ".": ",", "•": "*", "-": "_", "I": "l"}
 
 
 def make(seed, only=None, noise=True):
     r = random.Random(seed)
-    prov = r.choices(list(PROVIDERS), [1] * 7 + [2])[0] if only is None else r.choice(only)
+    prov = r.choices(list(PROVIDERS), [1] * 7 + [5])[0] if only is None else r.choice(only)
     d = Doc(r); PROVIDERS[prov](d, r); d.provider = prov
     segs, tags = [], []
     skew = r.uniform(-.03, .03) if noise and r.random() < .4 else 0

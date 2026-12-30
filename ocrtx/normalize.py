@@ -21,6 +21,16 @@ def amount(s):
     return int(whole) + cents / 100 if cents else int(whole)
 
 
+def quantity(s):
+    """'2' / '2,00' / '2x' / '10 pcs' -> 2 / 2 / 2 / 10; '1,5' -> 1.5"""
+    m = re.search(r"(\d+)(?:[.,](\d+))?", (s or "").replace(" ", ""))
+    if not m or len(m[1]) > 5: return None
+    if m[2] and len(m[2]) == 3 and set(m[2]) != {"0"}: return int(m[1] + m[2])      # 1.250
+    if m[2] and len(m[2]) == 3 and "." in m[0]: return int(m[1]) * 1000 if len(m[1]) < 3 else None
+    v = float(f"{m[1]}.{m[2] or 0}")
+    return int(v) if v == int(v) else v
+
+
 def date(s):
     """-> 'YYYY-MM-DDTHH:MM:SS' or 'YYYY-MM-DD'"""
     if not s: return None

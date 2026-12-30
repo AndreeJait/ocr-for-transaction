@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.security import APIKeyHeader
 from ocrtx import pipeline
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MAX_BYTES, MAX_SIDE = 10 * 1024 * 1024, 2000
 API_KEY = os.environ.get("OCRTX_API_KEY", "").strip()
 if not API_KEY and os.environ.get("OCRTX_BIND", "127.0.0.1") not in ("127.0.0.1", "localhost", "::1"):

@@ -15,6 +15,7 @@
 !/train.py
 !/evaluate.py
 !/cord_test.py
+!/invoice_test.py
 !/train_transaction_ocr.ipynb
 !/Start API.command
 !/Stop API.command

@@ -1,6 +1,6 @@
 # Transaction OCR
 
-An API that reads a photo or screenshot of an Indonesian transfer slip or receipt and returns JSON: amount, fee, total, date, reference, receiver, sender, merchant, provider and items. It runs on CPU, in about 1 second per slip on an Apple Silicon Mac.
+An API that reads a photo or screenshot of an Indonesian transfer slip, receipt or invoice and returns JSON: amount, fee, total, date, reference, receiver, sender, merchant, provider and items. It runs on CPU, in about 1 second per slip on an Apple Silicon Mac.
 
 ```json
 {
@@ -10,23 +10,34 @@ An API that reads a photo or screenshot of an Indonesian transfer slip or receip
   "receiver": {"name": "BUDI SANTOSO", "account": "1234567890", "bank": null},
   "sender": {"name": null, "account": "1234****56", "bank": null},
   "merchant": null, "items": [],
-  "checks": {"amount_plus_fee_equals_total": true},
+  "subtotal": null, "discount": null, "tax": null,
+  "checks": {"amount_plus_fee_equals_total": true, "items_add_up": null},
   "needs_review": false, "review_reasons": []
 }
 ```
 
 (Example values are made up.) A field that isn't printed on the document is `null`. Some slips print only a total, so use `total`, and fall back to `amount` when it is empty.
 
-## Status: v1.0.0
+Invoices with several items return one entry per table row. `price` is the line total:
+
+```json
+"items": [
+  {"name": "Mouse wireless", "qty": 10, "unit_price": 2450000, "price": 24500000},
+  {"name": "Biaya survey lokasi", "qty": 2, "unit_price": 1915000, "price": 3830000}
+]
+```
+
+## Status: v1.1.0
 
 | Provider | Tested on real slips |
 |---|---|
 | BCA | 5 slips, all fields correct |
 | Mandiri | 1 slip, all fields correct |
 | BRI, BNI, GoPay, OVO, DANA | Not yet. Trained on generated data only |
-| Shop receipts | Total correct on 85 of 95 CORD test photos, with an earlier version of the OCR step |
+| Shop receipts | Total correct on 83 of 95 CORD test photos |
+| Invoices, 1 page | No real ones tested yet. On a public set of synthetic English invoices, every line was right on 69 of 99 PDFs and 47 of 68 photos |
 
-This is a small test. **Do not use the result as proof of payment.** The API reads what is printed and cannot tell whether a slip is genuine. Check the money against your bank statement.
+This is a small test. Of the 51 invoices with a wrong line, 36 were flagged with `items_do_not_add_up`, so check important invoices by eye. **Do not use the result as proof of payment.** The API reads what is printed and cannot tell whether a slip is genuine. Check the money against your bank statement.
 
 ## Run with Docker
 
@@ -122,6 +133,7 @@ Set `OCRTX_URL` (e.g. `http://127.0.0.1:8000`) to call it over plain HTTP instea
 | `provider_not_verified` | Provider unknown, or not in `OCRTX_VERIFIED` |
 | `amount_missing`, `reference_missing`, `receiver_missing` | Not found on the image |
 | `amounts_do_not_add_up` | Amount + fee is not the total |
+| `items_do_not_add_up` | Quantity × unit price is not the line price, or the lines do not match the subtotal or total |
 | `receiver_incomplete` (or another field) | The first line of the value was not read |
 | `reference_date_mismatch` | The date inside a BCA reference differs from the slip's date |
 
@@ -137,7 +149,7 @@ Set `OCRTX_URL` (e.g. `http://127.0.0.1:8000`) to call it over plain HTTP instea
 | `ocrtx/synth.py` | Generates fake training documents. Images are plain and marked SAMPLE |
 | `models/` | The trained model, in parts because GitHub blocks files over 100 MB. They are joined and checked automatically |
 | `train.py`, `train_transaction_ocr.ipynb` | Training. The notebook runs on a Colab T4 |
-| `evaluate.py`, `cord_test.py` | Scores on fake documents and on real CORD receipts |
+| `evaluate.py`, `cord_test.py`, `invoice_test.py` | Scores on fake documents, real CORD receipts and public synthetic invoices |
 | `tests/` | `pip install -r requirements.txt pytest httpx && python -m pytest tests` |
 
 After training a new model, copy its files into `models/` and run `python -m ocrtx.modelfile split`.
@@ -150,6 +162,7 @@ Never commit real slips. `.gitignore` is an allow-list: new files and folders in
 
 - [LiLT](https://huggingface.co/SCUT-DLVCLab/lilt-roberta-en-base): base model, MIT
 - [CORD](https://github.com/clovaai/cord) by Park et al. (2019), "CORD: A Consolidated Receipt Dataset for Post-OCR Parsing": used for training, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), labels converted to this project's fields
+- [invoice-extraction-benchmark](https://github.com/DrewKraken/invoice-extraction-benchmark) (CC BY 4.0) and [high-quality-invoice-images-for-ocr](https://huggingface.co/datasets/Voxel51/high-quality-invoice-images-for-ocr) (ODbL): used for testing only, not included here
 - [RapidOCR](https://github.com/RapidAI/RapidOCR) and [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR): text recognition
 
 ## License

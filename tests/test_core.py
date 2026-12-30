@@ -86,3 +86,28 @@ def test_api_key(monkeypatch):
     monkeypatch.setattr(api, "API_KEY", "secret")
     assert c.post("/extract", files=im).status_code == 401 and c.post("/extract", files=im, headers={"X-API-Key": "no"}).status_code == 401
     assert c.post("/extract", files=im, headers={"X-API-Key": "secret"}).status_code == 200 and c.get("/health").status_code == 200
+
+
+def test_quantity():
+    for s, v in {"2": 2, "2,00": 2, "2x": 2, "10 pcs": 10, "1,5": 1.5, "": None, "x": None}.items(): assert N.quantity(s) == v, s
+
+def row(n, name=None, qty=None, unit=None, price=None):
+    return [(f, t, .9, n) for f, t in (("ITEM_NAME", name), ("ITEM_QTY", qty), ("ITEM_UNIT_PRICE", unit), ("ITEM_PRICE", price)) if t]
+
+def test_items_follow_table_rows():
+    sp = row(1, "Kertas A4", "2", "50.000", "100.000") + row(2, "80 gsm") + row(3, "Tinta", "1,00", "75.000", "75.000")
+    assert P.group_items(sp) == [{"name": "Kertas A4 80 gsm", "qty": 2, "unit_price": 50000, "price": 100000}, {"name": "Tinta", "qty": 1, "unit_price": 75000, "price": 75000}]
+
+def test_address_above_table_is_not_an_item():
+    sp = row(1, "Jalan Contoh") + row(2, "Tinta", "1", "75.000", "75.000")
+    assert [i["name"] for i in P.group_items(sp)] == ["Tinta"]
+    assert [i["name"] for i in P.group_items(row(1, "Kopi") + row(2, "Teh"))] == ["Kopi", "Teh"]      # a list without prices is kept
+
+def test_wrong_items_are_flagged():
+    it = [{"name": "A", "qty": 2, "unit_price": 50000, "price": 100000}, {"name": "B", "qty": 1, "unit_price": 75000, "price": 75000}]
+    assert P.check_items(it, {"TOTAL": 175000}) is True
+    assert P.check_items(it, {"SUBTOTAL": 175000, "TAX": 19250, "TOTAL": 194250}) is True
+    assert P.check_items(it[:1], {"TOTAL": 175000}) is False                                    # a line was missed
+    assert P.check_items([{**it[0], "price": 2}, it[1]], {"TOTAL": 175000}) is False
+    assert P.check_items([], {"TOTAL": 175000}) is None
+    assert "items_do_not_add_up" in P.review(dict(GOOD, TOTAL=1000), "BCA", [], it)
