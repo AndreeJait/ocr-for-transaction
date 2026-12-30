@@ -1,0 +1,59 @@
+# Compose file used by the Komodo Stack "transaction-ocr".
+#
+# Komodo clones AndreeJait/ocr-for-transaction, uses `deploy/` as the run directory,
+# writes the Stack's Environment (set in Komodo) to `deploy/.env`, then builds the
+# image from the repo-root Dockerfile and runs `docker compose up -d` with this file.
+#
+# Internal tool. This stack gets its OWN `ocr-net` bridge network and is deliberately
+# NOT on the shared `homeserver` network, so cloudflared and the other apps cannot
+# reach it and it is never exposed to the internet. No host ports are published.
+#
+# To let one of your apps call the OCR, add that app's service to the external
+# `ocr-net` network and reach the API at:
+#
+#     http://transaction-ocr:8000/extract      (send header: X-API-Key: <OCRTX_API_KEY>)
+#
+# e.g. in that app's own compose:
+#     networks: [default, ocr-net]
+#     networks:
+#       ocr-net:
+#         external: true
+name: transaction-ocr
+
+services:
+  api:
+    image: transaction-ocr:latest
+    build:
+      context: ..            # repo root (holds the Dockerfile, api.py, ocrtx/, models/)
+      dockerfile: Dockerfile
+    pull_policy: build       # built by Komodo from source, never pulled from a registry
+    container_name: transaction-ocr
+    restart: unless-stopped
+    env_file:
+      - path: .env           # written by Komodo from the Stack's Environment
+        required: true
+    environment:
+      # Listens on 0.0.0.0 inside the container so other services on ocr-net can call it;
+      # because the bind is not loopback, the API refuses to start without an API key.
+      OCRTX_BIND: "0.0.0.0"
+      OCRTX_API_KEY: "${OCRTX_API_KEY:?set OCRTX_API_KEY in the Komodo Stack environment}"
+      OCRTX_VERIFIED: "${OCRTX_VERIFIED:-BCA}"
+      OCRTX_THREADS: "${OCRTX_THREADS:-2}"
+      TZ: Asia/Jakarta
+    mem_limit: 2g
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      - ocr-net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+networks:
+  ocr-net:
+    name: ocr-net           # fixed name (no project prefix) so consumers can join it
+    driver: bridge

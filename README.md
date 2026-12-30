@@ -58,13 +58,57 @@ The API speaks plain HTTP. On the internet, put it behind a reverse proxy with H
 
 ## Deploy with Komodo
 
-1. In [Komodo](https://komo.do), create a **secret variable** named `OCRTX_API_KEY`.
-2. Create a **Stack** with a Git repo source, using the values in [`komodo.toml`](komodo.toml). You can also paste that file into a Resource Sync.
-3. Keep **`run_build` on**. The image is built on your server from this repo. Without it, a redeploy keeps using the old image.
-4. Deploy, then open `/health` on the server. It should answer `"model_loaded": true`.
+This deploys as an **internal tool**: the Stack runs on its own `ocr-net` Docker
+network, is **not** attached to any shared/proxy network, and publishes **no host
+ports**. Nothing outside `ocr-net` can reach it. The compose file is
+[`deploy/komodo-compose.yaml`](deploy/komodo-compose.yaml); the Stack config is in
+[`komodo.toml`](komodo.toml).
 
-- `OCRTX_BIND = 127.0.0.1` suits a reverse proxy running directly on the same server. If your proxy runs in a container or on another machine, set `0.0.0.0` and limit the port with a firewall.
-- To deploy on every push, enable the Stack's webhook in Komodo and add its URL to the GitHub repository.
+1. In [Komodo](https://komo.do), create a **secret variable** named `OCRTX_API_KEY`
+   (value from `openssl rand -hex 32`). The API refuses to start without it, because
+   it listens on `0.0.0.0` for other containers on `ocr-net`.
+2. Create a **Stack** with a Git repo source using the values in `komodo.toml`
+   (run directory `deploy`, file `komodo-compose.yaml`), or paste that file into a
+   Resource Sync. Keep **`run_build` on** — the image is built on your server from
+   this repo; without it a redeploy keeps the old image.
+3. Deploy. Check health from inside the network (no host port is exposed):
+
+       docker run --rm --network ocr-net curlimages/curl -fsS http://transaction-ocr:8000/health
+
+   It should answer `"model_loaded": true`.
+
+**Letting an app call it.** Add the consumer's service to the external `ocr-net`
+network and call `http://transaction-ocr:8000/extract` with an `X-API-Key` header:
+
+```yaml
+services:
+  your-app:
+    networks: [default, ocr-net]
+networks:
+  ocr-net:
+    external: true
+```
+
+- To deploy on every push, enable the Stack's webhook in Komodo and add its URL to
+  the GitHub repository.
+- Want it reachable on the host for testing? Add `ports: ["127.0.0.1:8000:8000"]` to
+  the `api` service — but that re-exposes it on the host, so only do it deliberately.
+
+## Use as a skill
+
+This repo ships a Claude Code / Claude skill at
+[`.claude/skills/transaction-ocr/`](.claude/skills/transaction-ocr/). It lets an
+assistant read a slip image and return the structured JSON by calling the deployed
+service. When you work inside this repo it is picked up automatically; to use it
+anywhere, copy the folder into your skills directory:
+
+    cp -r .claude/skills/transaction-ocr ~/.claude/skills/
+
+The skill's script reaches the isolated service over `ocr-net` by default (no port
+needed). It reads the API key from `OCRTX_API_KEY`, or from `~/.config/ocrtx/key`.
+Set `OCRTX_URL` (e.g. `http://127.0.0.1:8000`) to call it over plain HTTP instead.
+
+    .claude/skills/transaction-ocr/scripts/ocr-extract.sh slip.jpg
 
 ## Review reasons
 

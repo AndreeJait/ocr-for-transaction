@@ -1,20 +1,31 @@
-# Komodo Stack. Paste into a Resource Sync, or copy the values into a new Stack in the UI.
-# Replace YOUR-SERVER, and create a secret variable called OCRTX_API_KEY in Komodo first.
+# Komodo Stack definition for the Transaction OCR service.
+# Paste into a Resource Sync, or copy the values into a new Stack in the UI.
+#
+# Before syncing: create a secret variable called OCRTX_API_KEY in Komodo
+# (Settings > Variables), value from `openssl rand -hex 32`, and mark it secret.
+#
+# Internal tool: the stack runs on its OWN `ocr-net` network (defined in
+# deploy/komodo-compose.yaml) and is NOT attached to the shared `homeserver`
+# network, so it is not reachable from cloudflared or the other apps, and no
+# host ports are published. To let an app call it, join that app to `ocr-net`
+# and use http://transaction-ocr:8000 with the X-API-Key header.
 
 [[stack]]
 name = "transaction-ocr"
-description = "Reads transfer slips and receipts"
+description = "Reads Indonesian transfer slips and receipts (internal, ocr-net only)"
 tags = ["ocr"]
 
 [stack.config]
-server = "YOUR-SERVER"
+server = "home"
 repo = "AndreeJait/ocr-for-transaction"
+git_account = "AndreeJait"
 branch = "master"
-file_paths = ["docker-compose.yml"]
+run_directory = "deploy"
+file_paths = ["komodo-compose.yaml"]
 run_build = true        # build the image from this repo on every deploy
+auto_pull = true
+webhook_enabled = true
 environment = """
-OCRTX_BIND = 127.0.0.1
-OCRTX_PORT = 8000
 OCRTX_API_KEY = [[OCRTX_API_KEY]]
 OCRTX_VERIFIED = BCA
 """

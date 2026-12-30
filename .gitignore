@@ -8,6 +8,8 @@
 !/Dockerfile
 !/docker-compose.yml
 !/komodo.toml
+!/deploy/
+/deploy/.env
 !/requirements.txt
 !/api.py
 !/train.py
@@ -19,6 +21,10 @@
 !/ocrtx/
 !/tests/
 !/models/
+# Ship the Transaction OCR skill, but keep any other .claude/ contents ignored.
+!/.claude/
+/.claude/*
+!/.claude/skills/
 /models/model.onnx
 /models/*.tmp
 __pycache__/
