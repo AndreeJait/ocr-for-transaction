@@ -41,6 +41,7 @@ dir="$(cd "$(dirname "$img")" && pwd)"
 base="$(basename "$img")"
 
 exec docker run --rm --network "$net" \
+  --user "$(id -u):$(id -g)" \
   -v "$dir":/in:ro -w /in \
   curlimages/curl:latest \
   -fsS ${key:+-H "X-API-Key: $key"} \
